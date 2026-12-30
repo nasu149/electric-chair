@@ -1,7 +1,7 @@
 # テスト仕様書・実装計画 — Pulse Grid MVP
 
 版 0.2 / 2026-12-31 / 実装前
-本書のコマンドやテスト項目はこれから実装するもの。現時点でテスト実行・実機動作確認は未実施。
+本書は実装前の試験計画。実装後の実行結果と未実施項目は [05-implementation-report.md](05-implementation-report.md) を参照。
 
 ## 1. テスト戦略・完了基準
 - Unit (Vitest): 純粋なゲームルールと状態遷移、入力schema、得点集計、DTO projection。engine/scoringの分岐100%を目標。
@@ -186,7 +186,7 @@ serverはポート3000で起動し、consoleに http://127.0.0.1:3000/host とLA
 ポート競合時は PORT 変更（PowerShellなら一時環境変数設定、POSIXなら PORT=3001 npm start）。LAN候補が複数なら実際のWi-Fi/有線と同じNICを選ぶ。Windowsでは家庭内プライベートネットワークでのみ該当ポート許可。QRが開けなければLAN IP、Wi-Fiゲスト分離、ファイアウォール、VPN、PCスリープを確認。実行時に外部リソース取得不要。WSL/VMはLAN側到達性が別途必要になるため初回はWindowsのNode直接起動等を推奨。LAN HTTPにつき外部公開禁止。
 
 ## 8. CI・品質
-GitHub Actions: ubuntu-latest、Node24、npm ci (lockfile cache)、npm run lint / npm run typecheck / npm run test:unit / npm run test:integration / npm run build / npm run test:e2e。Playwright chromium+webkit install --with-deps（CIのみ）。PR/push mainで実行。最小permissions contents:read。coverageを確認、engine/scoring分岐100%目標。テストレポートは失敗時に人工データのトレースのみ保存。実家/家庭ネットワークの情報や本物の生tokenをCIに送らない。CIテストはtemp localhost port、外部APIや実機なし。
+GitHub Actions: ubuntu-latest、Node24、npm ci (lockfile cache)、npm run format:check / npm run lint / npm run typecheck / npm run coverage（単体・結合） / npm run build / npm run test:e2e。Playwright chromium+webkit install --with-deps（CIのみ）。PR/push mainで実行。最小permissions contents:read。coverageを確認、engine/scoring分岐100%目標。テストレポートは失敗時に人工データのトレースのみ保存。実家/家庭ネットワークの情報や本物の生tokenをCIに送らない。CIテストはtemp localhost port、外部APIや実機なし。
 
 ## 9. レビュー時の未確認・決定事項
 - 1〜12・40点・累積0点リセット・3回被弾敗北と、各自1試合1回のヒントは利用者合意済み。ヒントは本人だけに安全番号を提示する方式、同点引き分けは設計判断（未プレイ検証）。

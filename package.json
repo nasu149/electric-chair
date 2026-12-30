@@ -1,0 +1,39 @@
+{
+  "name": "electric-chair",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "build:shared": "npm run build -w @pulse-grid/shared",
+    "build": "npm run build:shared && npm run build -w @pulse-grid/web && npm run build -w @pulse-grid/server",
+    "start": "node packages/server/dist/main.js",
+    "dev": "npm run build:shared && concurrently -k \"npm run dev -w @pulse-grid/shared\" \"npm run dev -w @pulse-grid/server\" \"npm run dev -w @pulse-grid/web\"",
+    "typecheck": "npm run build:shared && npm run typecheck -w @pulse-grid/server && npm run typecheck -w @pulse-grid/web",
+    "lint": "eslint .",
+    "test:unit": "npm run build:shared && vitest run --project unit",
+    "test:integration": "npm run build:shared && vitest run --project integration",
+    "test:e2e": "playwright test",
+    "test": "npm run build:shared && vitest run",
+    "coverage": "npm run build:shared && vitest run --coverage",
+    "format": "prettier --write \"packages/**/*.{ts,tsx,css,json,html}\" \"*.{ts,js,json}\" \"tests/**/*.ts\" \".github/workflows/*.yml\"",
+    "format:check": "prettier --check \"packages/**/*.{ts,tsx,css,json,html}\" \"*.{ts,js,json}\" \"tests/**/*.ts\" \".github/workflows/*.yml\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^24.10.0",
+    "@vitest/coverage-v8": "^4.0.0",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.1",
+    "prettier": "3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vitest": "^4.0.0"
+  }
+}
