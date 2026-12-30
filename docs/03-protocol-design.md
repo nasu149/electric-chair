@@ -1,6 +1,6 @@
 # 通信・データ設計書 — REST / Socket.IO / セキュリティ
 
-版 0.1 / 2026-12-31 / protocolVersion=1
+版 0.2 / 2026-12-31 / protocolVersion=1
 
 ## 1. ネットワーク
 PCのNodeサーバーは標準で 0.0.0.0:3000 にbind。ホストは http://127.0.0.1:3000/host、スマホは選択したPCの家庭内IPv4アドレス（例 http://192.168.1.50:3000/join#...）にアクセス。例のIPは実環境値ではない。両スマホは同じWi-Fi/PCから到達できるLANに参加。ネットワーク設定、AP isolationやゲストWi-Fiはトラブルシュート項目。
@@ -80,7 +80,7 @@ client io({path:'/socket.io', auth:{protocolVersion:1,roomId,token}, reconnectio
 新規接続は同期snapshot後に操作可。serverが割り当てたactiveSocketIdのみコマンド実行可。切断検知時version+1・presence=false・他端末へlive DTO。再接続でversion+1・true（すでに同roleオンラインなら置換だけ、version変更不要）・個別sync。socket.ioの送達は既定at-most-onceなのでアプリでack/再同期を扱う。
 
 ## 5. コマンド契約
-Zodで discriminatedUnion を type で定義。以下のbody以外のキーは拒否。requestIdとroomIdは32hex、matchIdは32hex|null、expectedVersionは0以上のsafe integer。nameはtrim+NFC後1〜16 Unicodeコードポイント、制御文字(C0/C1)・双方向制御文字を拒否、HTMLエスケープではなくReactのtext描画（dangerouslySetInnerHTML禁止）。セルは厳密enum。draft.set picks min0 max2重複なし、sortはdomainで行う。null payloadではなく全てobject。phaseごとのroleチェックはサーバー必須。
+Zodで discriminatedUnion を type で定義。以下のbody以外のキーは拒否。requestIdとroomIdは32hex、matchIdは32hex|null、expectedVersionは0以上のsafe integer。nameはtrim+NFC後1〜16 Unicodeコードポイント、制御文字(C0/C1)・双方向制御文字を拒否、HTMLエスケープではなくReactのtext描画（dangerouslySetInnerHTML禁止）。CellIdは数値の1〜12（整数・厳密union、文字列からの自動変換なし）。trap.lockのcellIdは必須数値、draft.setのcellIdは数値またはnull（解除）。いずれも現在available内かをdomainで検証する。null payloadではなく全てobject。phaseごとのroleチェックはサーバー必須。
  
 ```ts
 type CommandEnvelope = {
@@ -96,7 +96,8 @@ type CommandBody =
   | { type:'player.ready'; payload:{ready:boolean} }
   | { type:'match.start'; payload:{} }
   | { type:'trap.lock'; payload:{cellId:CellId} }
-  | { type:'draft.set'; payload:{picks:CellId[]} }
+  | { type:'draft.set'; payload:{cellId:CellId|null} }
+  | { type:'hint.use'; payload:{} }
   | { type:'collect.lock'; payload:{} }
   | { type:'turn.reveal'; payload:{} }
   | { type:'match.next'; payload:{} }
@@ -115,47 +116,59 @@ type Ack =
   "matchId":"1234567890abcdef1234567890abcdef",
   "requestId":"abcdef0123456789abcdef0123456789",
   "expectedVersion":17,
-  "body":{"type":"trap.lock","payload":{"cellId":"C5"}}
+  "body":{"type":"trap.lock","payload":{"cellId":5}}
 }
 ```
-ACK例 { "ok":true, "requestId":"abcdef0123456789abcdef0123456789", "version":18 }。ACKにtrap/スコア/状態の生オブジェクトは入れない。
+ACK例 { "ok":true, "requestId":"abcdef0123456789abcdef0123456789", "version":18 }。ACKにtrap/hintSafe/スコア/状態の生オブジェクトは入れない。hint.useは同じ形式の空payload、結果番号はACKではなく認証済みCollectorのprivate snapshotでのみ受け取る。
 ACK timeout=2000ms、同online接続で同一 envelopeを最大1回再送可。別requestIdで再送しない。失敗した時はsync.requestで状態確認/再操作。接続断時保留送信を破棄し再接続時にsync。socket.connectedかつsnapshot同期済みだけemitし、transportバッファによる切断中の送信を抑えるためcommandはvolatile emit + ACK（失われても同一ID再試行可能）を利用。expectedVersion競合時は自動更新して再実行せず、最新snapshotを受けてユーザーに再確定を求める。期限切れの古いコマンドはmatchId/versionで拒否。
 
 ## 6. Snapshot 契約・マスキング
 ```ts
 type PublicTurn = {
-  turnNumber:number;
-  collector:PlayerId; setter:PlayerId;
-  panels:Panel[]; // always 9
-  draft:CellId[]; // CHOOSE public tentative selection
-  lockedPicks:CellId[]|null;
+  turnNumber:number; collector:PlayerId; setter:PlayerId;
+  draft:CellId|null; lockedPick:CellId|null;
 };
 type PublicMatch = {
-  id:string; firstCollector:PlayerId; totalTurns:10;
+  id:string; firstCollector:PlayerId; maxTurns:16;
+  available:CellId[]; // sorted remaining numbers, initial 1..12
   turn:PublicTurn;
-  stats:Record<PlayerId,Stats>;
-  history:TurnResult[]; // completed only
-  outcome:'A'|'B'|'DRAW'|null;
+  stats:Record<PlayerId,Stats>; // score/safeTurns/missedTurns/hintUsed
+  history:TurnResult[]; // completed only, see detailed design
+  outcome:Outcome|null; endReason:EndReason|null;
 };
 type Snapshot = {
-  protocolVersion:1; rulesId:'pulse-grid-v1';
+  protocolVersion:1; rulesId:'pulse-grid-hint-v1';
   roomId:string; viewer:Role; version:number; phase:Phase;
   players:Record<PlayerId, {name:string|null;claimed:boolean;ready:boolean}>;
   connected:Record<Role,boolean>;
   match:PublicMatch|null;
-  // only in setter view during SET_TRAP/CHOOSE/WAIT_REVEAL
-  privateTurn?:{trap:CellId|null};
+  // live turn role-specific only, never both fields
+  privateTurn?: {trap:CellId|null} | {hintSafe:CellId|null};
 };
 ```
-HOST QR情報はcreate/rotate RESTのみ、Snapshotに招待や認証tokenは含めない。未claim枠のリンク保持はHOSTのsessionStorageではなくメモリ（画面再読込時に同hostTokenでPOST /api/roomsし再取得）。スマホはrole viewerを表示するだけでコマンド権限付与には使わない。privateTurnは判定後に不要、TurnResultのtrapはその時点から全員へ公開。turnNumberとhistoryによりRESULT/FINISHEDの最新結果を表示。
- 
+CellId、Stats、TurnResult、Outcome、EndReasonは詳細設計2章と共有。Stats.hintUsedは各プレイヤーが当該試合のヒントを消費したフラグ。TurnResultではavailableBefore/After, trap, pick, hintSafe, hit, deltas, scoresAfter, missesAfterを保存する。盤面の12番号を描画し、availableに含まれない番号は除外済み・操作不可。残数はavailable.lengthで算出、maxTurnsは防御上限（16ターン完走が前提ではない）。phase FINISHEDではoutcome/endReason非null。
+
+HOST QR情報はcreate/rotate RESTのみ、Snapshotに招待や認証tokenは含めない。未claim枠のリンク保持はHOSTのsessionStorageではなくメモリ（画面再読込時に同hostTokenでPOST /api/roomsし再取得）。スマホはrole viewerを表示するだけでコマンド権限付与には使わない。
+SET_TRAP/CHOOSE/WAIT_REVEALではprivateTurnはSetterの{trap}またはCollectorの{hintSafe}のいずれか一方、HOSTにはキーなし。privateTurnの双方キーを含むオブジェクトは禁止。Zodのstrict unionに加え、viewer/phase/turn roleと一致することをsuperRefineで検証する。RESULT/FINISHEDではprivateTurnを全員省略し、TurnResultのtrap/hintSafeが公開される。LOBBY/CLOSEDのprivateTurnも省略（CLOSEDで未判定のtrap/hintを暴露しない）。CLOSEDでも公開フィールドと過去履歴は表示でよい。
+
 | フィールド | HOST | Collector | Setter |
 |---|---|---|---|
-| 盤面/得点/役割 | 可 | 可 | 可 |
-| draft/lockedPicks | 可 | 可 | 可 |
+| 残存番号/得点/役割/被弾 | 可 | 可 | 可 |
+| hintUsed（使った事実・残数） | 可 | 可 | 可 |
+| draft/lockedPick | 可 | 可 | 可 |
 | privateTurn.trap（判定前） | キーなし | キーなし | 可（SET_TRAPではnull） |
-| 結果/確定後の罠履歴 | 可 | 可 | 可 |
+| privateTurn.hintSafe（判定前） | キーなし | 可（当該ターン未取得ならnull） | キーなし |
+| 結果/判定済みの罠・ヒント履歴 | 可 | 可 | 可 |
 | 相手の認証情報/招待 | DTOなし | DTOなし | DTOなし |
+
+### ヒント取得時の通信例
+CHOOSEでCollector=A、Setter=B、trap=9、available=[1,4,9,12]、AのhintUsed=false。Aがhint.useを送信し、乱数で安全候補1,4,12の中から4を選出した場合:
+- 共通情報: A.hintUsed=true、新version。draftは変更なし。
+- A: privateTurn={hintSafe:4}。
+- B: privateTurn={trap:9}。ヒント番号なし。
+- HOST: privateTurn自体なし。
+- ACKはversionのみ。再送/再接続でも4を維持（再抽選禁止）。
+- 当該ターン判定後はresult.hintSafe=4を全員閲覧可。
 
 ## 7. エラーコード
 | Code | 発生条件 | HTTP (該当時) | UI |
@@ -173,7 +186,8 @@ HOST QR情報はcreate/rotate RESTのみ、Snapshotに招待や認証tokenは含
 | WRONG_ROLE | 相手の役割の操作 | — | 操作不可 |
 | NOT_READY | 部屋作成済でも両名準備未完了 | — | 相手待ち |
 | PEER_OFFLINE | gameplayに必要なrole切断検知済 | — | 復帰待ち |
-| INVALID_SELECTION | 候補0で確定、重複等の業務違反 | — | 選択を修正 |
+| INVALID_SELECTION | 候補nullで確定、除外済み番号の指定等 | — | 残存番号を選択 |
+| HINT_ALREADY_USED | 当該試合で本人がヒントを消費済み | — | ヒント使用済みを表示 |
 | STALE_VERSION | versionまたはmatchId違い | — | 同期後再選択 |
 | ID_REUSE | 成功済みrequestIdの異なる内容 | — | 同期、操作再生成 |
 | SESSION_REPLACED | 古いsocket | — | 自動再接続停止 |
@@ -188,7 +202,7 @@ client sync: STALE_VERSION時にsync.requestを送る。全拒否は状態不変
 - POSTはブラウザOriginと正規化済Hostのhttp://originが一致する場合のみ。Socket.IO/Engine.IO allowRequestでもOriginがあれば同様に厳密一致、WebSocketはOrigin必須、同一オリジンpolling GETでOrigin省略の場合は許可済Host・handshake認証必須。nullや他オリジン拒否。CORS wildcardなし。テストclientはOriginを明示。
 - CSP: default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:; style-src 'self'; connect-src 'self' と検証済みHostのws://origin（ローカルQRはdata URL）。Referrer-Policy no-referrer、X-Content-Type-Options nosniff。HTML内に外部スクリプト/フォントをロードしない。静的素材はrepoまたはローカルバンドル。
 - HTTP max 8KiB、Socket.IO maxHttpBufferSize=16KiB。1roleのcommand 10/秒 burst20、sync.request 2/秒 burst4（超過は無返信可）、HTTP join/rooms/rotateはIP単位10/分 burst10。固定最大256のIP rate entry＋60秒非活動TTLで掃除（満杯時新IP拒否）。未認証Socket接続数上限12、認証成功済の有効接続は3。新規接続制御はHost allowRequestと接続試行制限（IP単位10/分）で実装。
-- raw tokenやinvite URLをHTTPアクセスログへ出さない。error.messageはコードから生成。名前をHTMLとしてレンダリングしない。プロセスが停止すると状態・資格全消失。HTTPSなしで秘密を保護できるという保証はしない。
+- raw tokenやinvite URLをHTTPアクセスログへ出さない。未公開の罠・ヒント番号をログや他ロールDTOへ出さない。error.messageはコードから生成。名前をHTMLとしてレンダリングしない。プロセスが停止すると状態・資格全消失。HTTPSなしで秘密を保護できるという保証はしない。
 
 ## 9. 検証・出典
 - [Socket.IO Delivery guarantees](https://socket.io/docs/v4/delivery-guarantees/)（順序とat-most-once、再同期設計の根拠）
