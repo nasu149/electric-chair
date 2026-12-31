@@ -873,6 +873,9 @@ input[type='range'] {
   .player-meta > span {
     min-height: 3.1em;
   }
+  .self-label {
+    display: block;
+  }
 }
 @media (max-width: 440px) {
   .brand-mark {
