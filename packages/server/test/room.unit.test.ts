@@ -5,6 +5,36 @@ import { createLogger } from '../src/service/logger.js';
 const token = () => randomBytes(32).toString('hex');
 const inviteToken = (url: string) => new URLSearchParams(new URL(url).hash.slice(1)).get('invite')!;
 describe('room credentials and lifecycle', () => {
+  it('bounds accepted requests and rejects replay even after FIFO eviction', () => {
+    const rooms = new RoomService({ logger: createLogger('error', () => {}) });
+    const { response } = rooms.create(token(), '127.0.0.1', 3000);
+    const { roomId } = response;
+    const player = token();
+    rooms.join(roomId, inviteToken(response.invites[0]!.joinUrl), player);
+    const identity = rooms.attach(roomId, player, true, 'a');
+    const first = {
+      protocolVersion: 1,
+      roomId,
+      matchId: null,
+      expectedVersion: rooms.current()!.state.version,
+      requestId: '0'.repeat(32),
+      body: { type: 'player.update', payload: { name: 'A' } },
+    } as const;
+    for (let i = 0; i < 513; i++) {
+      const result = rooms.command(identity, 'a', {
+        ...first,
+        requestId: i.toString(16).padStart(32, '0'),
+        expectedVersion: first.expectedVersion + i,
+      });
+      expect(result.ack.ok).toBe(true);
+    }
+    expect(rooms.current()!.accepted.A.size).toBe(512);
+    expect(rooms.command(identity, 'a', first).ack).toMatchObject({
+      ok: false,
+      code: 'STALE_VERSION',
+    });
+    expect(rooms.current()!.state.version).toBe(first.expectedVersion + 513);
+  });
   it('create, claim retries, token collision, expiry and rotation', () => {
     let now = 1000;
     const rooms = new RoomService({ clock: () => now, logger: createLogger('error', () => {}) });

@@ -19,8 +19,10 @@ export function History({ view }: { view: Snapshot }) {
                 <th>罠</th>
                 <th>ヒント</th>
                 <th>判定</th>
+                <th>増減</th>
                 <th>得点 A:B</th>
                 <th>被弾 A:B</th>
+                <th>残存番号</th>
               </tr>
             </thead>
             <tbody>
@@ -35,11 +37,16 @@ export function History({ view }: { view: Snapshot }) {
                     {h.hit ? 'ハズレ' : '成功'}
                   </td>
                   <td>
+                    {h.deltas[h.collector] > 0 ? '+' : ''}
+                    {h.deltas[h.collector]}
+                  </td>
+                  <td>
                     {h.scoresAfter.A}:{h.scoresAfter.B}
                   </td>
                   <td>
                     {h.missesAfter.A}:{h.missesAfter.B}
                   </td>
+                  <td>{h.availableAfter.join('、')}</td>
                 </tr>
               ))}
             </tbody>

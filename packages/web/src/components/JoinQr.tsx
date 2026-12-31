@@ -17,9 +17,11 @@ export function JoinQr({
   const [data, setData] = useState(''),
     [failed, setFailed] = useState(false),
     [now, setNow] = useState(Date.now());
+  const seat = view.players[player],
+    online = view.connected[player];
   useEffect(() => {
     let active = true;
-    if (!invite) {
+    if (!invite || seat.claimed) {
       setData('');
       return;
     }
@@ -27,7 +29,7 @@ export function JoinQr({
     setData('');
     void QRCode.toDataURL(invite.joinUrl, {
       width: 228,
-      margin: 2,
+      margin: 4,
       errorCorrectionLevel: 'M',
       color: { dark: '#13202d', light: '#ffffff' },
     })
@@ -40,13 +42,12 @@ export function JoinQr({
     return () => {
       active = false;
     };
-  }, [invite]);
+  }, [invite, seat.claimed]);
   useEffect(() => {
+    if (seat.claimed) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
-  const seat = view.players[player],
-    online = view.connected[player];
+  }, [seat.claimed]);
   const seconds = invite ? Math.max(0, Math.ceil((Date.parse(invite.expiresAt) - now) / 1000)) : 0;
   return (
     <section className="join-card" data-testid={`join-${player}`}>

@@ -23,7 +23,17 @@ describe('strict wire inputs', () => {
   it('normalizes names and rejects controls/length', () => {
     expect(nameSchema.parse(' 日本語 ')).toBe('日本語');
     expect(nameSchema.safeParse('😊').success).toBe(true);
-    for (const s of ['', '   ', 'a'.repeat(17), 'a\u0000b', 'a\u202eb'])
+    for (const s of [
+      '',
+      '   ',
+      'a'.repeat(17),
+      'a\u0000b',
+      'a\u202eb',
+      '\n名前',
+      '名前\t',
+      'a\u200fb',
+      'a\u061cb',
+    ])
       expect(nameSchema.safeParse(s).success).toBe(false);
   });
   it('rejects invalid envelopes', () => {
