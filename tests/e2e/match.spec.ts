@@ -72,6 +72,9 @@ test('3 independent browser sessions play a full match, reconnect, rematch and c
     const a = await phone(browser, host, 'A', contexts, errors),
       b = await phone(browser, host, 'B', contexts, errors);
     await expect(host.getByRole('button', { name: '対戦開始' })).toBeEnabled();
+    await expect(host.getByText('PCでの開始を待っています。')).toHaveCount(2);
+    await expect(host.getByTestId('invite-A')).toHaveCount(0);
+    await expect(host.getByTestId('invite-B')).toHaveCount(0);
     await shot(host, 'host-ready');
     await host.getByRole('button', { name: '対戦開始' }).click();
     const first: Seat =

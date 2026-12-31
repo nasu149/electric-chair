@@ -70,7 +70,11 @@ export function JoinQr({
           </span>
           <strong>{seat.name || '名前入力待ち'}</strong>
           <p className="muted">
-            {online ? 'スマホから準備してください。' : 'スマホの再接続を待っています。'}
+            {!online
+              ? 'スマホの再接続を待っています。'
+              : seat.ready
+                ? 'PCでの開始を待っています。'
+                : 'スマホから準備してください。'}
           </p>
         </div>
       ) : (

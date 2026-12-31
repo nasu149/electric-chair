@@ -204,8 +204,14 @@ function HostRoom({
             <section className="lobby">
               <div className="section-head">
                 <div>
-                  <h2>スマホでQRを読み取る</h2>
-                  <p className="muted">同じWi-Fiに接続し、異なるQRから参加してください。</p>
+                  {PLAYERS.every((p) => v.players[p].claimed) ? (
+                    <h2>対戦の準備</h2>
+                  ) : (
+                    <>
+                      <h2>スマホでQRを読み取る</h2>
+                      <p className="muted">同じWi-Fiに接続し、異なるQRから参加してください。</p>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="join-grid">
