@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { RULES_V1, PLAYERS, type CellId, type CommandBody, type Role } from '@pulse-grid/shared';
+import {
+  RULES_V1,
+  PLAYERS,
+  ROLES,
+  snapshotSchema,
+  type CellId,
+  type CommandBody,
+  type Role,
+} from '@pulse-grid/shared';
 import { applyCommand, createTurn, initialState, initialStats } from '../src/domain/engine.js';
 import { assertInvariants } from '../src/domain/invariants.js';
 import { chooseHint, evaluateEnd, scoreTurn } from '../src/domain/scoring.js';
@@ -57,6 +65,130 @@ function runSequence(sequence: [CellId, CellId, boolean?][], rng = fake()) {
   return game;
 }
 describe('agreed scoring rules and hint', () => {
+  it('U21 requires both claimed, ready seats and all three connections', () => {
+    const start = (s: ReturnType<typeof ready>) =>
+      applyCommand(s, 'HOST', { type: 'match.start', payload: {} }, fake());
+    for (const p of PLAYERS) {
+      const missing = ready();
+      missing.seats[p] = { claimed: false, name: null, ready: false };
+      expect(() => start(missing)).toThrow();
+      const unready = ready();
+      unready.seats[p].ready = false;
+      expect(() => start(unready)).toThrow();
+    }
+    for (const role of ROLES) {
+      const offline = ready();
+      offline.connected[role] = false;
+      expect(() => start(offline)).toThrow();
+    }
+  });
+  it.each([0, 1, 8, 39])(
+    'U06 resets %i points and preserves the other player and the panel',
+    (score) => {
+      const stats = { A: { ...initialStats(), score }, B: { ...initialStats(), score: 13 } };
+      const turn = { ...createTurn(1, 'A'), trap: 11, draft: 11, lockedPick: 11 } as const;
+      const result = scoreTurn(stats, [1, 11], turn);
+      expect(result.nextAvailable).toEqual([1, 11]);
+      expect(result.nextStats).toEqual({ A: { ...initialStats(), missedTurns: 1 }, B: stats.B });
+      expect(result.result.deltas).toEqual({ A: 0 - score, B: 0 });
+      expect(stats.A.score).toBe(score);
+    },
+  );
+  it('U02 alternates both starting roles through the defensive bound', () => {
+    for (const first of PLAYERS) {
+      for (let n = 1; n <= 16; n++) {
+        const turn = createTurn(n, first);
+        expect(turn.collector === first).toBe(n % 2 === 1);
+        expect(turn.setter).not.toBe(turn.collector);
+      }
+    }
+  });
+  it('U16 checks every command and role against the permitted transitions at each phase', () => {
+    const g = runner();
+    const commands: CommandBody[] = [
+      { type: 'player.update', payload: { name: 'New' } },
+      { type: 'player.ready', payload: { ready: false } },
+      { type: 'match.start', payload: {} },
+      { type: 'trap.lock', payload: { cellId: 9 } },
+      { type: 'draft.set', payload: { cellId: 12 } },
+      { type: 'hint.use', payload: {} },
+      { type: 'collect.lock', payload: {} },
+      { type: 'turn.reveal', payload: {} },
+      { type: 'match.next', payload: {} },
+      { type: 'match.rematch', payload: {} },
+      { type: 'room.close', payload: {} },
+    ];
+    function check(allowed: Record<Role, CommandBody['type'][]>) {
+      const before = structuredClone(g.state);
+      for (const role of ROLES) {
+        for (const cmd of commands) {
+          const run = () => applyCommand(g.state, role, cmd, fake());
+          if (allowed[role].includes(cmd.type)) assertInvariants(run());
+          else expect(run, `${g.state.phase} ${role} ${cmd.type}`).toThrow();
+        }
+      }
+      expect(g.state).toEqual(before);
+    }
+    const lobby: CommandBody['type'][] = ['player.update', 'player.ready'];
+    check({ HOST: ['match.start', 'room.close'], A: lobby, B: lobby });
+    g.start();
+    check({ HOST: ['room.close'], A: [], B: ['trap.lock'] });
+    g.cmd('B', { type: 'trap.lock', payload: { cellId: 9 } });
+    g.cmd('A', { type: 'draft.set', payload: { cellId: 12 } });
+    check({ HOST: ['room.close'], A: ['draft.set', 'hint.use', 'collect.lock'], B: [] });
+    g.cmd('A', { type: 'collect.lock', payload: {} });
+    check({ HOST: ['room.close'], A: [], B: ['turn.reveal'] });
+    g.cmd('B', { type: 'turn.reveal', payload: {} });
+    check({ HOST: ['room.close', 'match.next'], A: [], B: [] });
+    g.next();
+    check({ HOST: ['room.close'], A: ['trap.lock'], B: [] });
+    for (const pick of [1, 11, 2, 10, 3, 7] as const) {
+      g.turn(9, pick);
+      if (g.state.phase === 'RESULT') g.next();
+    }
+    check({ HOST: ['room.close', 'match.rematch'], A: [], B: [] });
+    g.cmd('HOST', { type: 'room.close', payload: {} });
+    check({ HOST: [], A: [], B: [] });
+  });
+  it('U18/U32 rejects inconsistent roles, hints and an unfinished turn after a win', () => {
+    const g = runSequence([
+      [9, 12, true],
+      [9, 1],
+    ]);
+    g.next();
+    g.cmd('B', { type: 'trap.lock', payload: { cellId: 9 } });
+    for (const hint of [9, 12, 2] as const) {
+      const bad = structuredClone(g.state);
+      bad.match!.turn.hintSafe = hint;
+      expect(() => assertInvariants(bad)).toThrow();
+    }
+    const bad = structuredClone(g.state);
+    bad.match!.turn.setter = 'A';
+    expect(() => assertInvariants(bad)).toThrow();
+    const terminal = runSequence([
+      [9, 12],
+      [9, 1],
+      [9, 11],
+      [9, 2],
+      [9, 10],
+      [9, 3],
+      [9, 7],
+    ]).state;
+    terminal.match!.turn = createTurn(8, 'A');
+    terminal.phase = 'CLOSED';
+    expect(() => assertInvariants(terminal)).toThrow();
+  });
+  it('rejects a premature result in a public snapshot even if privateTurn is absent', () => {
+    const g = runSequence([[9, 12, true]]);
+    const view = project(g.state, 'HOST');
+    for (const phase of ['CHOOSE', 'WAIT_REVEAL'] as const)
+      expect(snapshotSchema.safeParse({ ...view, phase }).success).toBe(false);
+    g.next();
+    const next = project(g.state, 'HOST');
+    expect(snapshotSchema.safeParse(next).success).toBe(true);
+    next.match!.history[0]!.turnNumber = 2;
+    expect(snapshotSchema.safeParse(next).success).toBe(false);
+  });
   it('starts with the complete shared board and zero scores', () => {
     const g = runner();
     const s = g.start();
@@ -84,17 +216,21 @@ describe('agreed scoring rules and hint', () => {
     expect(() => g.next()).toThrow();
   });
   it('above 40 wins; 39 alone does not', () => {
-    expect(
-      runSequence([
-        [9, 12],
-        [11, 1],
-        [10, 11],
-        [3, 2],
-        [7, 10],
-        [8, 3],
-        [4, 8],
-      ]).state.match?.stats.A.score,
-    ).toBe(41);
+    const over = runSequence([
+      [9, 12],
+      [11, 1],
+      [10, 11],
+      [3, 2],
+      [7, 10],
+      [8, 3],
+      [4, 8],
+    ]).state;
+    expect(over.phase).toBe('FINISHED');
+    expect(over.match).toMatchObject({
+      stats: { A: { score: 41 } },
+      outcome: 'A',
+      endReason: 'TARGET_SCORE',
+    });
     const g = runSequence([
       [9, 12],
       [11, 1],
@@ -142,6 +278,20 @@ describe('agreed scoring rules and hint', () => {
       stats: { A: { score: 38, missedTurns: 2 }, B: { score: 38, missedTurns: 2 } },
     });
     expect(g.state.match?.turn.number).toBe(15);
+    const final = runSequence(sequence.slice(0, -1));
+    final.next();
+    final.cmd('B', { type: 'trap.lock', payload: { cellId: 2 } });
+    final.cmd('A', { type: 'hint.use', payload: {} });
+    expect(final.state.match?.turn).toMatchObject({ hintSafe: 12, draft: null });
+    final.cmd('A', { type: 'draft.set', payload: { cellId: 2 } });
+    final.cmd('A', { type: 'collect.lock', payload: {} });
+    final.cmd('B', { type: 'turn.reveal', payload: {} });
+    expect(final.state.match).toMatchObject({
+      outcome: 'B',
+      endReason: 'THREE_MISSES',
+      available: [2, 12],
+    });
+    expect(() => final.next()).toThrow();
   });
   it('16 is solely a defensive bound, different final scores compare correctly', () => {
     const s = { A: { ...initialStats(), score: 20 }, B: { ...initialStats(), score: 19 } };

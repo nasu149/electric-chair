@@ -19,15 +19,13 @@ export const outcomeSchema = z.enum(['A', 'B', 'DRAW']);
 export const endReasonSchema = z.enum(['TARGET_SCORE', 'THREE_MISSES', 'LAST_PANEL', 'TURN_LIMIT']);
 export const nameSchema = z
   .string()
-  .transform((s) => s.trim().normalize('NFC'))
+  // Validate before trimming so leading and trailing control characters are rejected too.
   .refine(
-    (s) =>
-      [...s].length >= 1 &&
-      [...s].length <= 16 &&
-      // eslint-disable-next-line no-control-regex -- intentionally reject control characters
-      !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(s),
-    '名前は1〜16文字で入力してください',
-  );
+    // eslint-disable-next-line no-control-regex -- intentionally reject control characters
+    (s) => !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(s),
+  )
+  .transform((s) => s.trim().normalize('NFC'))
+  .refine((s) => [...s].length >= 1 && [...s].length <= 16, '名前は1〜16文字で入力してください');
 const empty = z.strictObject({});
 const cmd = <T extends string, S extends z.ZodType>(type: T, payload: S) =>
   z.strictObject({ type: z.literal(type), payload });
@@ -189,6 +187,22 @@ export const snapshotSchema = z
     const active = s.phase === 'SET_TRAP' || s.phase === 'CHOOSE' || s.phase === 'WAIT_REVEAL';
     const priv = s.privateTurn;
     const t = s.match?.turn;
+    // A completed result is public only after reveal, including when a room is closed.
+    if (s.match && t) {
+      const count = s.match.history.length;
+      const resolved = s.phase === 'RESULT' || s.phase === 'FINISHED';
+      if (
+        count > t.turnNumber ||
+        (active && count !== t.turnNumber - 1) ||
+        (resolved && count !== t.turnNumber) ||
+        s.match.history.some((h, i) => h.turnNumber !== i + 1 || h.matchId !== s.match?.id)
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['match', 'history'],
+          message: 'invalid result history',
+        });
+    }
     const valid =
       !active || s.viewer === 'HOST'
         ? priv === undefined

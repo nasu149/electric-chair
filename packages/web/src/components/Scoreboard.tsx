@@ -18,7 +18,7 @@ export function Scoreboard({ view }: { view: Snapshot }) {
                 <strong>{view.players[p].name || 'プレイヤー ' + p}</strong>
                 <span>
                   {role}
-                  {view.viewer === p ? ' · あなた' : ''}
+                  {view.viewer === p && <span className="self-label"> · あなた</span>}
                 </span>
               </div>
               <span

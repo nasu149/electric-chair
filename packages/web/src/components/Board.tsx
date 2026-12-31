@@ -42,9 +42,9 @@ export function Board({ view, selected, onPick, enabled = false }: Props) {
           const notes = [
             !available ? '回収済' : null,
             isTrap ? '罠' : null,
-            isHint ? '安全ヒント' : null,
+            isHint ? '安全' : null,
             isResult ? (result.hit ? 'ハズレ' : '成功') : null,
-            isSelected && !isResult ? '候補' : null,
+            isSelected && !isResult ? (selected !== undefined ? '罠候補' : '候補') : null,
           ].filter(Boolean);
           const content = (
             <>

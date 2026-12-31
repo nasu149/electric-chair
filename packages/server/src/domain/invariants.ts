@@ -88,6 +88,7 @@ export function assertInvariants(s: GameState): void {
         last.hintSafe === t.hintSafe,
     );
   } else {
+    check(!end);
     for (const n of [t.trap, t.draft, t.lockedPick, t.hintSafe])
       check(n === null || (cellSchema.safeParse(n).success && available.includes(n)));
     if (t.hintSafe !== null) {

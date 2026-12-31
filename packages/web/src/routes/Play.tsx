@@ -147,6 +147,14 @@ function PlayerTurn({
   client: GameClient;
 }) {
   const [localTrap, setLocalTrap] = useState<CellId | null>(null);
+  useEffect(() => {
+    if (
+      view.phase !== 'SET_TRAP' ||
+      state.connection !== 'ONLINE' ||
+      !Object.values(view.connected).every(Boolean)
+    )
+      setLocalTrap(null);
+  }, [view.phase, state.connection, view.connected]);
   const m = view.match;
   if (!m) return null;
   const isSetter = view.viewer === m.turn.setter,
@@ -261,11 +269,6 @@ function PlayerTurn({
           >
             判定する
           </button>
-        )}
-        {state.pending && (
-          <p className="muted center" role="status">
-            送信中…
-          </p>
         )}
       </div>
     </section>

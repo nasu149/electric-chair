@@ -144,6 +144,7 @@ function HostRoom({
     [busy, setBusy] = useState(false),
     [apiError, setApiError] = useState('');
   const [restored, setRestored] = useState(initialInvites.length > 0);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const { settings, setSettings } = useFeedbackSettings(true, state.feedback, 'HOST');
   const phase = v?.phase;
   useEffect(() => {
@@ -159,6 +160,7 @@ function HostRoom({
       .catch((e) => {
         if (alive) {
           setApiError(explain(e));
+          setRestoreFailed(true);
           setRestored(true);
         }
       });
@@ -202,8 +204,14 @@ function HostRoom({
             <section className="lobby">
               <div className="section-head">
                 <div>
-                  <h2>スマホでQRを読み取る</h2>
-                  <p className="muted">同じWi-Fiに接続し、異なるQRから参加してください。</p>
+                  {PLAYERS.every((p) => v.players[p].claimed) ? (
+                    <h2>対戦の準備</h2>
+                  ) : (
+                    <>
+                      <h2>スマホでQRを読み取る</h2>
+                      <p className="muted">同じWi-Fiに接続し、異なるQRから参加してください。</p>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="join-grid">
@@ -213,7 +221,7 @@ function HostRoom({
                     player={p}
                     view={v}
                     invite={invites.find((x) => x.playerId === p)}
-                    disabled={busy || state.connection !== 'ONLINE'}
+                    disabled={busy || !restored || state.connection !== 'ONLINE'}
                     onRotate={() => void rotate(p)}
                   />
                 ))}
@@ -222,6 +230,19 @@ function HostRoom({
                 <p className="danger-text" role="alert">
                   {apiError}
                 </p>
+              )}
+              {restoreFailed && (
+                <button
+                  className="button secondary"
+                  disabled={busy || state.connection !== 'ONLINE'}
+                  onClick={() => {
+                    setApiError('');
+                    setRestoreFailed(false);
+                    setRestored(false);
+                  }}
+                >
+                  招待を再取得
+                </button>
               )}
               <div className="action-row">
                 <button

@@ -3,7 +3,7 @@ export function ResultPanel({ view }: { view: Snapshot }) {
   const m = view.match,
     last = m?.history.at(-1);
   if (!m || !last) return null;
-  const name = (p: 'A' | 'B') => view.players[p].name || p;
+  const name = (p: 'A' | 'B') => (view.players[p].name ? `${p}（${view.players[p].name}）` : p);
   const delta = last.deltas[last.collector];
   return (
     <section

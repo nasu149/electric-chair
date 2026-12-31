@@ -106,7 +106,13 @@ export class GameClient {
   start() {
     this.active = true;
     this.socket?.disconnect();
-    this.update({ connection: 'CONNECTING', pending: null, error: null, feedback: null });
+    this.update({
+      connection: 'CONNECTING',
+      snapshot: null,
+      pending: null,
+      error: null,
+      feedback: null,
+    });
     const socket = io({
       path: '/socket.io',
       auth: { protocolVersion: PROTOCOL_VERSION, roomId: this.roomId, token: this.token },
@@ -150,7 +156,8 @@ export class GameClient {
         !!p &&
         ((kind === 'sync' && p.waitingSync) ||
           (p.ackVersion !== null && view.version >= p.ackVersion));
-      if (kind === 'sync' || completed) this.clearTimer();
+      // An unrelated sync must not cancel the watchdog for an acknowledged command.
+      if ((kind === 'sync' && !p) || completed) this.clearTimer();
       this.update({
         snapshot: view,
         connection: view.phase === 'CLOSED' ? 'CLOSED' : 'ONLINE',
@@ -168,6 +175,7 @@ export class GameClient {
         this.clearTimer();
         this.update({
           connection: 'REPLACED',
+          snapshot: null,
           pending: null,
           error: 'SESSION_REPLACED',
           feedback: null,
@@ -191,8 +199,16 @@ export class GameClient {
       )
         return;
       this.clearTimer();
-      this.update({ connection: 'OFFLINE', pending: null, feedback: null });
-      if (reason === 'io server disconnect') socket.connect();
+      // The server explicitly disconnects replaced tabs. If their notice was lost,
+      // reconnecting automatically would take the seat back from the new tab.
+      const stopped = reason === 'io server disconnect';
+      this.update({
+        connection: 'OFFLINE',
+        snapshot: stopped ? null : this.state.snapshot,
+        pending: null,
+        feedback: null,
+        error: null,
+      });
     });
   }
   private handleConnectError(data: unknown, socket: Socket) {
@@ -205,6 +221,7 @@ export class GameClient {
       this.clearTimer();
       this.update({
         connection: code === 'ROOM_NOT_FOUND' || code === 'UNAUTHORIZED' ? 'CLOSED' : 'OFFLINE',
+        snapshot: null,
         error: code,
         pending: null,
         feedback: null,

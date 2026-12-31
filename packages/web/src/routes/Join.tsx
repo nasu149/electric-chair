@@ -14,39 +14,43 @@ import { GameHeader } from '../components/GameHeader';
 import { Rules } from '../components/Rules';
 export function Join() {
   const [draft, setDraft] = useState<JoinDraft | null>(null),
-    [ready, setReady] = useState(false),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const [already] = useState(() => read('player', playerSessionSchema));
   useEffect(() => {
-    try {
-      const old = read('joinDraft', joinDraftSchema),
-        fragment = window.location.hash;
-      if (fragment) {
-        const link = parseInviteFragment(fragment);
-        if (!link) {
+    function loadInvite() {
+      setDraft(null);
+      setError('');
+      try {
+        const old = read('joinDraft', joinDraftSchema),
+          fragment = window.location.hash;
+        if (fragment) {
+          const link = parseInviteFragment(fragment);
+          if (!link) {
+            history.replaceState(null, '', '/join');
+            clear('joinDraft');
+            setError('招待URLが無効です。最新のQRを読み取ってください。');
+            return;
+          }
+          const value =
+            old?.roomId === link.roomId && old.inviteToken === link.inviteToken
+              ? old
+              : { ...link, playerToken: randomHex(32) };
+          save('joinDraft', value);
           history.replaceState(null, '', '/join');
-          clear('joinDraft');
-          setError('招待URLが無効です。最新のQRを読み取ってください。');
-          return;
-        }
-        const value =
-          old?.roomId === link.roomId && old.inviteToken === link.inviteToken
-            ? old
-            : { ...link, playerToken: randomHex(32) };
-        save('joinDraft', value);
-        history.replaceState(null, '', '/join');
-        setDraft(value);
-        setReady(true);
-      } else if (old) {
-        setDraft(old);
-        setReady(true);
-      } else setError('新しい招待QRを読み取ってください。');
-    } catch {
-      setError(
-        'ブラウザに参加情報を保存できません。プライベートモードなどの制限を確認してください。',
-      );
+          setDraft(value);
+        } else if (old) {
+          setDraft(old);
+        } else setError('新しい招待QRを読み取ってください。');
+      } catch {
+        setError(
+          'ブラウザに参加情報を保存できません。プライベートモードなどの制限を確認してください。',
+        );
+      }
     }
+    loadInvite();
+    window.addEventListener('hashchange', loadInvite);
+    return () => window.removeEventListener('hashchange', loadInvite);
   }, []);
   async function join() {
     if (!draft || busy) return;
@@ -77,7 +81,7 @@ export function Join() {
         )}
         <button
           className="button primary wide"
-          disabled={!ready || busy}
+          disabled={!draft || busy}
           onClick={() => void join()}
         >
           {busy ? '参加中…' : '参加する'}
